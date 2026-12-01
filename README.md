@@ -1,105 +1,109 @@
-# Bot financeiro para Telegram
+<p align="center">
+  <img src="docs/assets/banner.png" alt="EcliptoBot: bot financeiro para Telegram em Python com SQLite, cálculo em centavos, faturas parceladas e relatórios agendados" width="100%" />
+</p>
 
-Requer Python 3.10 ou superior.
+<p align="center">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10+-3767A8?style=flat-square&labelColor=1B2632&logo=python&logoColor=white">
+  <img alt="python-telegram-bot" src="https://img.shields.io/badge/Telegram-Bot_API_v21+-2F8A5B?style=flat-square&labelColor=1B2632&logo=telegram&logoColor=white">
+  <img alt="SQLite" src="https://img.shields.io/badge/DB-SQLite-5A4BD1?style=flat-square&labelColor=1B2632&logo=sqlite&logoColor=white">
+  <img alt="Testes" src="https://img.shields.io/badge/tests-unittest-8A6A3F?style=flat-square&labelColor=1B2632">
+</p>
 
-```bash
-python3 -m venv .venv-linux
-source .venv-linux/bin/activate
-python -m pip install -r requirements.txt
-export TELEGRAM_TOKEN="token_do_BotFather"
-export OWNER_ID="seu_id_numerico"
+**Bot financeiro pessoal para Telegram com persistência em SQLite**: registre receitas, gastos à vista, compras parceladas (1x a 60x) com regra de fechamento do cartão, despesas fixas recorrentes e reserva de lazer — tudo protegido por `OWNER_ID` e com relatório automático mensal.
+
+```mermaid
+flowchart LR
+    User["Dono (Telegram)"] -->|Comandos / Botões| App["Bot & Handlers (app.py / handlers.py)"]
+    App -->|Valida OWNER_ID| Domain["Regras & Planejamento (utils.py / planning.py)"]
+    Domain -->|Transações SQLite| DB[("financeiro.db")]
+    App -->|Relatórios| Reports["reports.py / presentation.py"]
+    Job["JobQueue (09:00 / dia 1)"] -->|Disparo agendado| Reports
+```
+
+<p align="center"><sub>Visão simplificada do fluxo. Detalhes de cada módulo em <a href="#arquitetura-e-decisões">Arquitetura e Decisões</a>.</sub></p>
+
+## Como rodar
+
+Requer **Python 3.10+**.
+
+```sh
+git clone https://github.com/Domingsss/EcliptoBot && cd EcliptoBot
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Preencha `TELEGRAM_TOKEN` e `OWNER_ID` no `.env` e inicie:
+
+```sh
 python bot.py
 ```
 
-O bot carrega automaticamente o arquivo `.env` da raiz, mesmo quando iniciado em outro diretório.
-Preencha `TELEGRAM_TOKEN` e `OWNER_ID` nesse arquivo, usando `.env.example` como referência.
-Variáveis já definidas no ambiente têm prioridade sobre o arquivo.
-O banco padrão é `financeiro.db` na raiz do projeto, independentemente do diretório de execução.
-O banco existente é mantido e a coluna `method` é migrada automaticamente quando necessário.
+*(No Windows PowerShell, ative com `.venv\Scripts\Activate.ps1`.)*
 
-## Estrutura
+Para rodar a suíte de testes (sem precisar de token do Telegram):
 
-- `bot.py`: ponto de entrada.
-- `finance_bot/config.py`: configuração e validação.
-- `finance_bot/database.py`: conexões, esquema e gravação transacional.
-- `finance_bot/utils.py`: valores monetários, datas e argumentos.
-- `finance_bot/reports.py`: consultas e relatórios.
-- `finance_bot/handlers.py`: comandos e interação com botões.
-- `finance_bot/app.py`: montagem e execução da aplicação.
-- `tests/`: testes sem acesso ao Telegram ou ao banco real.
-
-Use `/start` ou `/menu`. Atalhos: `/salario 5000`, `/gasto 45,90 Almoço #eu`,
-`/cartao 1200 6x Notebook #pai`, `/resumo 11/2026`, `/relatorio`, `/ultimos 10`, `/apagar ID`.
-As parcelas aceitas vão de 1 a 60. O relatório automático é enviado às 09h no primeiro dia
-no fuso configurado. `CARD_CLOSING_DAY=0` desativa o fechamento; valores de 1 a 31
-fazem compras posteriores ao dia indicado começarem no mês seguinte.
-
-```bash
-python3 -m unittest discover -s tests -v
+```sh
+python -m unittest discover -s tests -v
 ```
 
-A pasta `bottelgram - Copia` é uma cópia antiga preservada e não participa da aplicação.
-O token anteriormente presente no código deve ser revogado no BotFather e substituído.
+### Variáveis de ambiente (`.env`)
 
-## Execução pelo VS Code no Linux
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `TELEGRAM_TOKEN` | *(obrigatório)* | Token gerado no `@BotFather` |
+| `OWNER_ID` | *(obrigatório)* | ID numérico do dono; bloqueia acesso de terceiros |
+| `BOT_TZ` | `America/Sao_Paulo` | Fuso horário usado no fechamento e no relatório agendado |
+| `CARD_CLOSING_DAY` | `0` | Dia de fechamento do cartão (`1`–`31` joga compras após o dia para o mês seguinte; `0` desativa) |
+| `DB_PATH` | `./financeiro.db` | Caminho opcional do banco SQLite |
 
-O ambiente Linux fica em `.venv-linux`; `.venv` contém o ambiente antigo do Windows.
-Selecione `.venv-linux/bin/python` em **Python: Select Interpreter**.
-Para depurar, use a configuração **Bot financeiro** (F5). Ela carrega as variáveis de
-um arquivo `.env` na raiz, que pode ser criado a partir de `.env.example`.
-No terminal, exporte as variáveis conforme o exemplo acima e execute
-`.venv-linux/bin/python bot.py`. Também é possível executar
-`.venv-linux/bin/python -m finance_bot.app` ou o arquivo `finance_bot/app.py` diretamente.
+## Como usar
 
-## Novos recursos
+Use `/start` ou `/menu` para navegar pelos botões interativos, ou envie atalhos diretos no chat:
 
-### Compras já em andamento
+| Comando | Exemplo | O que faz |
+|---|---|---|
+| `/salario` | `/salario 5000` | Registra entrada/salário no mês atual |
+| `/gasto` | `/gasto 45,90 Almoço #eu` | Registra gasto à vista com categoria/tag |
+| `/cartao` | `/cartao 1200 6x Notebook #pai` | Lança compra parcelada (1x a 60x) respeitando `CARD_CLOSING_DAY` |
+| `/resumo` | `/resumo 11/2026` | Exibe o resumo financeiro do mês |
+| `/relatorio` | `/relatorio` | Gera o relatório detalhado do mês |
+| `/fixos` / `/fixo` | `/fixos` | Gerencia despesas fixas recorrentes |
+| `/lazer` | `/lazer` | Controla reserva e orçamento mensal de lazer |
+| `/parcelas` / `/andamento` | `/parcelas` | Lista parcelamentos ativos e progresso de quitação |
+| `/ultimos` | `/ultimos 10` | Lista os últimos lançamentos |
+| `/apagar` | `/apagar ID` | Remove um lançamento específico pelo ID |
 
-No menu, abra **Parcelas em andamento → Compra já em andamento**, ou use `/andamento`.
-Informe o valor **total original**, o total de parcelas, quantas já foram pagas,
-o mês da próxima parcela e a descrição. O cadastro só é salvo depois da confirmação.
+- **Relatório automático:** agendado via `JobQueue` para rodar diariamente às **09:00** no fuso `BOT_TZ` e enviar o fechamento no primeiro dia do mês.
 
-Exemplo: compra de R$ 1.000 em 10 parcelas, das quais 6 já foram pagas.
-O bot agenda apenas as parcelas **7/10, 8/10, 9/10 e 10/10**, de R$ 100.
-As seis anteriores não entram novamente nos gastos. O primeiro mês é escolhido por você;
-o dia de fechamento do cartão não altera esse mês informado.
-Se a compra já estiver cadastrada pelo fluxo antigo, remova o lançamento antigo antes
-de cadastrá-la novamente, para não duplicar o compromisso.
-A tela `/parcelas` acompanha o cronograma por mês, sem confirmar quitações bancárias.
+## Arquitetura e Decisões
 
-### Despesas fixas
+| Responsabilidade | Como funciona | Onde está |
+|---|---|---|
+| **Aritmética monetária** | Valores convertidos e armazenados em **centavos (`int`)** para evitar erros de arredondamento de ponto flutuante (`parse_amount` / `money`) | [`finance_bot/utils.py`](finance_bot/utils.py) |
+| **Controle de acesso** | Decorator `owner_only` + filtro `filters.User(OWNER_ID)` garantem que apenas o dono consulte ou altere o banco | [`finance_bot/handlers.py`](finance_bot/handlers.py) |
+| **Persistência e migração** | SQLite com gravação transacional em 4 tabelas (`purchases`, `entries`, `recurring`, `settings`) e migração automática de schema (ex.: coluna `method`) | [`finance_bot/database.py`](finance_bot/database.py) |
+| **Planejamento e recorrência** | Cálculo isolado de despesas fixas por competência, reserva de lazer e acompanhamento de parcelas | [`finance_bot/planning.py`](finance_bot/planning.py) |
+| **Relatórios e paginação** | Consolidação mensal e quebra automática de mensagens longas (`split_text`, limite de 3500 chars do Telegram) | [`finance_bot/reports.py`](finance_bot/reports.py), [`finance_bot/presentation.py`](finance_bot/presentation.py) |
+| **Configuração e segredos** | Carregamento do `.env` a partir da raiz do projeto com prioridade para variáveis já definidas no ambiente | [`finance_bot/config.py`](finance_bot/config.py) |
+| **Testes** | 4 módulos de teste cobrindo config, finanças, planejamento e handlers sem depender de rede ou API do Telegram | [`tests/`](tests/) |
 
-Abra **Despesas fixas → Nova despesa fixa**, ou use `/fixo`.
-Informe mensalidade, vencimento, primeiro mês e descrição (opcionalmente com `#pessoa`).
-Assinaturas, aluguel e outras despesas aparecem como **previsões** em todos os meses
-posteriores, até o encerramento. O vencimento usa o último dia do mês quando necessário.
-Consultar relatórios várias vezes não cria lançamentos duplicados.
+## Estrutura do repositório
 
-Use `/fixos` para consultar e encerrar uma despesa. O encerramento preserva o mês atual
-e os meses anteriores e remove as previsões futuras. Para mudar um valor, encerre o
-cadastro e crie outro com início no próximo mês. Não registre a mesma mensalidade também
-como gasto avulso: a previsão fixa já está incluída nos totais.
-
-### Disponível para lazer
-
-Abra **Disponível para lazer**, ou use `/lazer [MM/AAAA]`.
-A conta é: **renda − gastos e parcelas do mês − despesas fixas − reserva mensal**,
-com resultado mínimo de zero. Inclui todas as pessoas cadastradas.
-Se não houver receita no mês selecionado, usa a média dos meses com receitas dentro
-dos **três meses anteriores**, identificando a renda como estimada. Sem qualquer receita
-nessa janela, não presume uma renda disponível.
-
-O botão **Definir reserva mensal** permite separar uma quantia antes dessa conta;
-zero desativa a reserva. Esse valor se aplica a todas as estimativas mensais, inclusive
-consultas de outros meses. As divisões por dia e por até sete dias consideram os dias
-restantes do mês atual, incluindo hoje; nos outros meses, usam o mês inteiro.
-Os valores dependem das despesas cadastradas e não confirmam saldo bancário.
-
-### Mensagens
-
-O menu abre com um painel financeiro do mês. Resumos e relatórios usam títulos em
-negrito, seções e blocos de valores. Descrições são escapadas para não quebrar a
-formatação HTML, e relatórios longos são divididos respeitando emojis e o limite do Telegram.
-
-As tabelas existentes são preservadas; a atualização do esquema é automática na
-próxima inicialização. Novos módulos: `planning.py`, `feature_handlers.py` e `presentation.py`.
+```text
+.
+├── bot.py                        # Ponto de entrada
+├── finance_bot/
+│   ├── app.py                    # Registro de handlers e JobQueue
+│   ├── config.py                 # Leitura e validação de .env
+│   ├── database.py               # Conexão SQLite, schema e migrações
+│   ├── handlers.py               # Comandos principais e controle owner_only
+│   ├── feature_handlers.py       # Comandos de lazer, fixos e parcelas
+│   ├── planning.py               # Recorrências, reserva e parcelas
+│   ├── reports.py                # Resumos e relatórios mensais
+│   ├── presentation.py           # Formatação e split de mensagens
+│   └── utils.py                  # Parsing monetário (centavos) e datas
+├── tests/                        # Testes unitários (unittest)
+├── .env.example                  # Modelo de variáveis de ambiente
+└── requirements.txt              # Dependências Python
+```
